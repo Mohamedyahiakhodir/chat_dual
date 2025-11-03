@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>P2P مباشر</title>
+</head>
+<body>
+<h2>📞 اتصال مباشر (بدون سيرفر)</h2>
+
+<button id="offerBtn">أنشئ اتصال</button>
+<textarea id="offerText" placeholder="الصق العرض هنا"></textarea>
+<textarea id="answerText" placeholder="انسخ هذا للطرف الآخر"></textarea>
+
+<script>
+const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+let channel=pc.createDataChannel("chat");
+channel.onmessage=e=>alert("👤: "+e.data);
+
+pc.onicecandidate=e=>{
+  if(!e.candidate)
+    document.getElementById('answerText').value=JSON.stringify(pc.localDescription);
+};
+
+document.getElementById('offerBtn').onclick=async()=>{
+  const offer=await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  document.getElementById('answerText').value=JSON.stringify(offer);
+};
+
+document.getElementById('offerText').onchange=async()=>{
+  const val=document.getElementById('offerText').value.trim();
+  if(val){
+    const desc=JSON.parse(val);
+    await pc.setRemoteDescription(desc);
+    if(desc.type==="offer"){
+      const answer=await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      document.getElementById('answerText').value=JSON.stringify(answer);
+    }
+  }
+};
+</script>
+</body>
+</html>

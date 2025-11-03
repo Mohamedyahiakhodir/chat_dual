@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>دردشة + مكالمة صوت</title>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    body{font-family:system-ui,Segoe UI,Arial;margin:16px}
+    #chat{border:1px solid #ccc; padding:8px; height:180px; overflow:auto; background:#fafafa}
+    input,button{padding:8px;margin:4px}
+  </style>
+</head>
+<body>
+  <h2>📩 دردشة + 🔊 صوت (بسيرفر وسيط)</h2>
+
+  <div>
+    <input id="room" placeholder="اسم الغرفة (مثلاً test123)">
+    <button id="joinBtn">دخول</button>
+  </div>
+
+  <div>
+    <input id="msg" placeholder="اكتب رسالة">
+    <button id="sendBtn">إرسال</button>
+  </div>
+
+  <div id="chat"></div>
+
+  <hr>
+  <button id="startCall">بدء مكالمة صوت</button>
+  <button id="hangup" disabled>إنهاء</button>
+  <audio id="remoteAudio" autoplay></audio>
+
+  <p><a href="/p2p">تجربة الاتصال المباشر بدون سيرفر</a></p>
+
+<script>
+let socket, roomId;
+let pc, localStream;
+const remoteAudio = document.getElementById('remoteAudio');
+
+function logChat(txt){
+  const chat=document.getElementById('chat');
+  chat.innerHTML += `<p>${txt}</p>`;
+  chat.scrollTop=chat.scrollHeight;
+}
+
+document.getElementById('joinBtn').onclick=()=>{
+  roomId=document.getElementById('room').value.trim();
+  if(!roomId)return alert('اكتب اسم الغرفة');
+  socket=io();
+  socket.emit('join',{room:roomId});
+  socket.on('joined',d=>logChat('✅ دخلت الغرفة: '+d.room));
+  socket.on('message',d=>logChat('👤: '+d.text));
+  socket.on('signal',onSignal);
+};
+
+document.getElementById('sendBtn').onclick=()=>{
+  if(!socket)return;
+  const t=document.getElementById('msg').value;
+  if(!t)return;
+  socket.emit('message',{room:roomId,text:t});
+  logChat('أنا: '+t);
+  document.getElementById('msg').value='';
+};
+
+async function createPeer(){
+  pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+  pc.ontrack=e=>remoteAudio.srcObject=e.streams[0];
+  pc.onicecandidate=e=>{
+    if(e.candidate)socket.emit('signal',{room:roomId,type:'candidate',candidate:e.candidate});
+  };
+  localStream=await navigator.mediaDevices.getUserMedia({audio:true});
+  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+}
+
+async function startCall(){
+  if(!socket)return alert('ادخل غرفة');
+  await createPeer();
+  const offer=await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  socket.emit('signal',{room:roomId,type:'offer',sdp:offer});
+  document.getElementById('startCall').disabled=true;
+  document.getElementById('hangup').disabled=false;
+}
+
+async function onSignal(msg){
+  if(!pc && (msg.type==='offer'||msg.type==='answer'||msg.type==='candidate'))await createPeer();
+  if(msg.type==='offer'){
+    await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+    const ans=await pc.createAnswer();
+    await pc.setLocalDescription(ans);
+    socket.emit('signal',{room:roomId,type:'answer',sdp:ans});
+  }else if(msg.type==='answer'){
+    await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+  }else if(msg.type==='candidate'){
+    await pc.addIceCandidate(msg.candidate);
+  }
+}
+
+document.getElementById('startCall').onclick=startCall;
+document.getElementById('hangup').onclick=()=>{
+  pc.close();
+  pc=null;
+  document.getElementById('startCall').disabled=false;
+  document.getElementById('hangup').disabled=true;
+};
+</script>
+</body>
+</html>
